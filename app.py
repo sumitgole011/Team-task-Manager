@@ -153,6 +153,14 @@ def get_accessible_projects(user):
     project_ids = [m.project_id for m in ProjectMember.query.filter_by(user_id=user.id).all()]
     return Project.query.filter((Project.owner_id == user.id) | (Project.id.in_(project_ids))).order_by(Project.created_at.desc()).all()
 
+def signup_identity_error(name, email):
+    if len(name) > User.name.type.length:
+        return f'Name must be {User.name.type.length} characters or fewer.'
+    if len(email) > User.email.type.length:
+        return f'Email must be {User.email.type.length} characters or fewer.'
+    return None
+
+
 def parse_record_id(value):
     if isinstance(value, str):
         value = value.strip()
@@ -187,6 +195,10 @@ def signup():
         role = 'Member'  # Public signup cannot grant administrator privileges
         if not name or not email or len(password) < 6 or role not in VALID_ROLES:
             flash('Enter valid details. Password must be at least 6 characters.', 'error')
+            return render_template('signup.html')
+        identity_error = signup_identity_error(name, email)
+        if identity_error:
+            flash(identity_error, 'error')
             return render_template('signup.html')
         if User.query.filter_by(email=email).first():
             flash('Email already exists.', 'error')
@@ -296,6 +308,9 @@ def api_signup():
         return jsonify({'error': 'Enter valid details. Password must be at least 6 characters.'}), 422
     name = name.strip()
     email = email.strip().lower()
+    identity_error = signup_identity_error(name, email)
+    if identity_error:
+        return jsonify({'error': identity_error}), 422
     role = 'Member'  # Ignore client-supplied role during registration
     if User.query.filter_by(email=email).first():
         return jsonify({'error': 'Email already exists.'}), 422

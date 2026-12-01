@@ -43,6 +43,23 @@ class SignupRoleTests(unittest.TestCase):
                     )
                     self.assertEqual(response.status_code, 400)
 
+    def test_signup_rejects_identity_fields_longer_than_database_columns(self):
+        valid = {"name": "Example", "email": "example@example.test", "password": "secret"}
+        for field, oversized, expected in (
+            ("name", "x" * 81, "Name must be 80 characters or fewer."),
+            ("email", "x" * 255 + "@example.test", "Email must be 120 characters or fewer."),
+        ):
+            with self.subTest(field=field):
+                payload = {**valid, field: oversized}
+                api = self.client.post("/api/auth/signup", json=payload)
+                self.assertEqual(api.status_code, 422)
+                self.assertEqual(api.json["error"], expected)
+                form = self.client.post("/signup", data=payload)
+                self.assertEqual(form.status_code, 200)
+                self.assertIn(expected.encode(), form.data)
+        with app.app_context():
+            self.assertEqual(User.query.count(), 0)
+
     def test_signup_rejects_non_string_credentials(self):
         for field in ('name', 'email', 'password'):
             data = {'name': 'Example', 'email': 'example@example.test', 'password': 'secret'}
