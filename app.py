@@ -346,6 +346,8 @@ def api_projects():
     if not isinstance(name, str) or not name.strip():
         return jsonify({'error': 'Project name is required'}), 422
     name = name.strip()
+    if len(name) > Project.name.type.length:
+        return jsonify({'error': 'Project name must be 120 characters or fewer.'}), 422
     description = data.get('description', '')
     if description is not None and not isinstance(description, str):
         return jsonify({'error': 'Description must be a string or null'}), 422
@@ -401,7 +403,10 @@ def api_project_detail(project_id):
         name = data.get('name')
         if not isinstance(name, str):
             return jsonify({'error': 'Project name must be a string'}), 422
-        project.name = name.strip() or project.name
+        name = name.strip()
+        if len(name) > Project.name.type.length:
+            return jsonify({'error': 'Project name must be 120 characters or fewer.'}), 422
+        project.name = name or project.name
     if 'description' in data:
         description = data['description']
         if description is not None and not isinstance(description, str):
@@ -459,6 +464,8 @@ def api_tasks():
     if not isinstance(title, str) or not title.strip():
         return jsonify({'error': 'Task title is required'}), 422
     title = title.strip()
+    if len(title) > Task.title.type.length:
+        return jsonify({'error': 'Task title must be 150 characters or fewer.'}), 422
     project_id = parse_record_id(data.get('project_id'))
     project = db.session.get(Project, project_id) if project_id is not None else None
     if not project:
@@ -509,7 +516,10 @@ def api_task_detail(task_id):
         title = data.get('title')
         if not isinstance(title, str) or not title.strip():
             return jsonify({'error': 'Task title is required'}), 422
-        task.title = title.strip()
+        title = title.strip()
+        if len(title) > Task.title.type.length:
+            return jsonify({'error': 'Task title must be 150 characters or fewer.'}), 422
+        task.title = title
     if 'description' in data:
         description = data['description']
         if description is not None and not isinstance(description, str):
@@ -546,6 +556,9 @@ def api_task_detail(task_id):
 @login_required
 def create_project_form():
     name = request.form.get('name', '').strip()
+    if len(name) > Project.name.type.length:
+        flash('Project name must be 120 characters or fewer.', 'error')
+        return redirect(url_for('projects_page'))
     description = request.form.get('description', '').strip()
     if not name:
         flash('Project name is required.', 'error')
@@ -616,6 +629,9 @@ def delete_project_form(project_id):
 @login_required
 def create_task_form():
     title = request.form.get('title', '').strip()
+    if len(title) > Task.title.type.length:
+        flash('Task title must be 150 characters or fewer.', 'error')
+        return redirect(url_for('tasks_page'))
     description = request.form.get('description', '').strip()
     project_id = parse_record_id(request.form.get('project_id'))
     raw_assignee_id = request.form.get('assignee_id', '').strip()

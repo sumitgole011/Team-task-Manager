@@ -35,6 +35,24 @@ class AccessControlTests(unittest.TestCase):
     def login(self, email, password):
         return self.client.post("/api/auth/login", json={"email": email, "password": password})
 
+    def test_project_and_task_names_respect_database_limits(self):
+        self.assertEqual(self.login("alice@example.test", "alice-password").status_code, 200)
+        project = self.client.post("/api/projects", json={"name": "p" * 120})
+        self.assertEqual(project.status_code, 201)
+        project_id = project.json["id"]
+        task = self.client.post("/api/tasks", json={"project_id": project_id, "title": "t" * 150})
+        self.assertEqual(task.status_code, 201)
+        for resource, field, limit, item_id, extra in (
+            ("projects", "name", 120, project_id, {}),
+            ("tasks", "title", 150, task.json["id"], {"project_id": project_id}),
+        ):
+            with self.subTest(resource=resource):
+                payload = {**extra, field: "x" * (limit + 1)}
+                self.assertEqual(self.client.post(f"/api/{resource}", json=payload).status_code, 422)
+                self.assertEqual(self.client.patch(f"/api/{resource}/{item_id}", json=payload).status_code, 422)
+                form = self.client.post(f"/{resource}/create", data=payload, follow_redirects=True)
+                self.assertIn(f"must be {limit} characters or fewer.".encode(), form.data)
+
     def test_html_forms_validate_ids_before_saving(self):
         from app import Task
         self.assertEqual(self.login("alice@example.test", "alice-password").status_code, 200)
