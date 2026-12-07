@@ -178,9 +178,12 @@ def parse_due_date(value):
     if not isinstance(value, str):
         raise ValueError('due_date must be YYYY-MM-DD')
     try:
-        return datetime.strptime(value, '%Y-%m-%d').date()
+        parsed = date.fromisoformat(value)
     except ValueError:
+        raise ValueError('due_date must be YYYY-MM-DD') from None
+    if parsed.isoformat() != value:
         raise ValueError('due_date must be YYYY-MM-DD')
+    return parsed
 
 @app.route('/')
 def home():

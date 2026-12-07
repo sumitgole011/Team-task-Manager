@@ -196,6 +196,23 @@ class AccessControlTests(unittest.TestCase):
         finally:
             event.remove(ProjectMember, "before_insert", reject_membership)
 
+    def test_due_date_requires_a_canonical_calendar_date(self):
+        self.assertEqual(self.login("alice@example.test", "alice-password").status_code, 200)
+        with app.app_context():
+            project_id = Project.query.filter_by(name="Private project").one().id
+        payload = {"title": "Leap day task", "project_id": project_id, "due_date": "2028-02-29"}
+        task = self.client.post("/api/tasks", json=payload)
+        self.assertEqual(task.status_code, 201)
+        path = f"/api/tasks/{task.json['id']}"
+        for invalid in ("2028-2-29", "20280229", "2028-W09-2", "2027-02-29"):
+            with self.subTest(due_date=invalid):
+                self.assertEqual(self.client.post("/api/tasks", json={
+                    **payload, "due_date": invalid,
+                }).status_code, 422)
+                self.assertEqual(self.client.patch(path, json={"due_date": invalid}).status_code, 422)
+        self.assertEqual(self.client.get("/api/tasks").json[0]["due_date"], "2028-02-29")
+        self.assertIsNone(self.client.patch(path, json={"due_date": None}).json["due_date"])
+
     def test_invalid_due_date_types_return_validation_error(self):
         self.login("alice@example.test", "alice-password")
         with app.app_context():
