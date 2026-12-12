@@ -3,6 +3,7 @@
 Run: python -m unittest discover -s tests -v
 """
 import unittest
+from unittest.mock import patch
 
 from test_support import app, db, User
 
@@ -59,6 +60,31 @@ class SignupRoleTests(unittest.TestCase):
                 self.assertIn(expected.encode(), form.data)
         with app.app_context():
             self.assertEqual(User.query.count(), 0)
+
+    def test_signup_handles_a_duplicate_discovered_during_commit(self):
+        data = {"name": "Original", "email": "duplicate@example.test", "password": "secret"}
+        self.assertEqual(self.client.post("/api/auth/signup", json=data).status_code, 201)
+        self.client.post("/api/auth/logout")
+        query_class = User.query_class
+        real_first = query_class.first
+        for path in ("/api/auth/signup", "/signup"):
+            with self.subTest(path=path):
+                def miss_first_lookup(query):
+                    query_class.first = real_first
+                    return None
+
+                with patch.object(query_class, "first", autospec=True, side_effect=miss_first_lookup):
+                    response = self.client.post(path, data={**data, "name": "Duplicate"})
+                self.assertEqual(response.status_code, 422 if path.startswith("/api/") else 200)
+                self.assertIn(b"Email already exists.", response.data)
+                with self.client.session_transaction() as session:
+                    self.assertNotIn("user_id", session)
+
+        self.assertEqual(self.client.post("/api/auth/signup", json={
+            **data, "email": "new@example.test",
+        }).status_code, 201)
+        with app.app_context():
+            self.assertEqual(User.query.filter_by(email=data["email"]).one().name, "Original")
 
     def test_signup_rejects_non_string_credentials(self):
         for field in ('name', 'email', 'password'):

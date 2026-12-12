@@ -5,6 +5,7 @@ from functools import wraps
 from dotenv import load_dotenv
 from flask import Flask, jsonify, redirect, render_template, request, session, url_for, flash
 from flask_sqlalchemy import SQLAlchemy
+from sqlalchemy.exc import IntegrityError
 from werkzeug.security import generate_password_hash, check_password_hash
 
 load_dotenv()
@@ -107,7 +108,6 @@ class Task(db.Model):
 
 VALID_STATUSES = {'Todo', 'In Progress', 'Done'}
 VALID_PRIORITIES = {'Low', 'Medium', 'High'}
-VALID_ROLES = {'Admin', 'Member'}
 
 def current_user():
     user_id = session.get('user_id')
@@ -153,6 +153,21 @@ def get_accessible_projects(user):
     project_ids = [m.project_id for m in ProjectMember.query.filter_by(user_id=user.id).all()]
     return Project.query.filter((Project.owner_id == user.id) | (Project.id.in_(project_ids))).order_by(Project.created_at.desc()).all()
 
+def register_member(name, email, password):
+    if User.query.filter_by(email=email).first():
+        return None
+    user = User(name=name, email=email, password_hash=generate_password_hash(password), role='Member')
+    db.session.add(user)
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        if User.query.filter_by(email=email).first():
+            return None
+        raise
+    return user
+
+
 def signup_identity_error(name, email):
     if len(name) > User.name.type.length:
         return f'Name must be {User.name.type.length} characters or fewer.'
@@ -195,20 +210,17 @@ def signup():
         name = request.form.get('name', '').strip()
         email = request.form.get('email', '').strip().lower()
         password = request.form.get('password', '')
-        role = 'Member'  # Public signup cannot grant administrator privileges
-        if not name or not email or len(password) < 6 or role not in VALID_ROLES:
+        if not name or not email or len(password) < 6:
             flash('Enter valid details. Password must be at least 6 characters.', 'error')
             return render_template('signup.html')
         identity_error = signup_identity_error(name, email)
         if identity_error:
             flash(identity_error, 'error')
             return render_template('signup.html')
-        if User.query.filter_by(email=email).first():
+        user = register_member(name, email, password)
+        if user is None:
             flash('Email already exists.', 'error')
             return render_template('signup.html')
-        user = User(name=name, email=email, password_hash=generate_password_hash(password), role=role)
-        db.session.add(user)
-        db.session.commit()
         session['user_id'] = user.id
         return redirect(url_for('dashboard'))
     return render_template('signup.html')
@@ -314,12 +326,9 @@ def api_signup():
     identity_error = signup_identity_error(name, email)
     if identity_error:
         return jsonify({'error': identity_error}), 422
-    role = 'Member'  # Ignore client-supplied role during registration
-    if User.query.filter_by(email=email).first():
+    user = register_member(name, email, password)
+    if user is None:
         return jsonify({'error': 'Email already exists.'}), 422
-    user = User(name=name, email=email, password_hash=generate_password_hash(password), role=role)
-    db.session.add(user)
-    db.session.commit()
     session['user_id'] = user.id
     return jsonify(user.to_dict()), 201
 
