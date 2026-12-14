@@ -1,5 +1,6 @@
 """Additional access-control tests using the isolated SQLite setup in test_signup_roles."""
 import unittest
+from unittest.mock import patch
 
 from test_support import app, db, User
 from app import Project, ProjectMember
@@ -77,6 +78,38 @@ class AccessControlTests(unittest.TestCase):
         with app.app_context():
             self.assertEqual(ProjectMember.query.one().user_id, bob_id)
             self.assertIsNone(Task.query.one().assignee_id)
+
+    def test_add_member_handles_a_duplicate_detected_at_commit(self):
+        self.assertEqual(self.login("alice@example.test", "alice-password").status_code, 200)
+        with app.app_context():
+            project_id = Project.query.filter_by(name="Private project").one().id
+            member_id = User.query.filter_by(email="bob@example.test").one().id
+            db.session.add(ProjectMember(project_id=project_id, user_id=member_id))
+            db.session.commit()
+
+        query_class = ProjectMember.query_class
+        real_first = query_class.first
+        path = f"/api/projects/{project_id}/members"
+        form = f"/projects/{project_id}/members/add"
+        for endpoint in (path, form):
+            with self.subTest(endpoint=endpoint):
+                initial_lookup = iter([True])
+
+                def miss_initial_lookup(query):
+                    if query.column_descriptions[0]["entity"] is ProjectMember and next(initial_lookup, False):
+                        return None
+                    return real_first(query)
+
+                with patch.object(query_class, "first", autospec=True, side_effect=miss_initial_lookup):
+                    response = self.client.post(endpoint, data={"user_id": member_id}, follow_redirects=True)
+                self.assertEqual(response.status_code, 200)
+                if endpoint == path:
+                    self.assertEqual([member["id"] for member in response.json["members"]], [member_id])
+                else:
+                    self.assertIn(b"User is already a member of this project.", response.data)
+
+        with app.app_context():
+            self.assertEqual(ProjectMember.query.filter_by(project_id=project_id).count(), 1)
 
     def test_owner_membership_cannot_be_removed_via_api(self):
         self.assertEqual(self.login("alice@example.test", "alice-password").status_code, 200)

@@ -369,6 +369,21 @@ def api_projects():
     db.session.commit()
     return jsonify(project.to_dict()), 201
 
+def add_project_member(project_id, user_id):
+    membership = ProjectMember.query.filter_by(project_id=project_id, user_id=user_id)
+    if membership.first():
+        return False
+    db.session.add(ProjectMember(project_id=project_id, user_id=user_id))
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        if membership.first():
+            return False
+        raise
+    return True
+
+
 @app.route('/api/projects/<int:project_id>/members', methods=['POST'])
 def api_add_member(project_id):
     user, err = api_user_required()
@@ -383,9 +398,7 @@ def api_add_member(project_id):
     member = db.session.get(User, member_id) if member_id is not None else None
     if not member:
         return jsonify({'error': 'Valid user_id is required'}), 422
-    if not ProjectMember.query.filter_by(project_id=project.id, user_id=member.id).first():
-        db.session.add(ProjectMember(project_id=project.id, user_id=member.id))
-        db.session.commit()
+    add_project_member(project.id, member.id)
     return jsonify(project.to_dict())
 
 @app.route('/api/projects/<int:project_id>', methods=['GET', 'PATCH', 'DELETE'])
@@ -596,11 +609,9 @@ def add_member_form(project_id):
     if not member:
         flash('Select a valid user to add.', 'error')
         return redirect(url_for('projects_page'))
-    if ProjectMember.query.filter_by(project_id=project.id, user_id=member.id).first():
+    if not add_project_member(project.id, member.id):
         flash('User is already a member of this project.', 'error')
         return redirect(url_for('projects_page'))
-    db.session.add(ProjectMember(project_id=project.id, user_id=member.id))
-    db.session.commit()
     flash(f'{member.name} added to project.', 'success')
     return redirect(url_for('projects_page'))
 
