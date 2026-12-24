@@ -229,6 +229,21 @@ class AccessControlTests(unittest.TestCase):
         finally:
             event.remove(ProjectMember, "before_insert", reject_membership)
 
+    def test_task_status_form_returns_to_tasks_after_saving(self):
+        self.assertEqual(self.login("alice@example.test", "alice-password").status_code, 200)
+        with app.app_context():
+            project_id = Project.query.filter_by(name="Private project").one().id
+        task = self.client.post("/api/tasks", json={"title": "Task", "project_id": project_id})
+        self.assertEqual(task.status_code, 201)
+        response = self.client.post(
+            f"/tasks/{task.json['id']}/status",
+            data={"status": "Done"},
+            headers={"Referer": "http://localhost/dashboard"},
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.location, "/tasks")
+        self.assertEqual(self.client.get("/api/tasks").json[0]["status"], "Done")
+
     def test_due_date_requires_a_canonical_calendar_date(self):
         self.assertEqual(self.login("alice@example.test", "alice-password").status_code, 200)
         with app.app_context():

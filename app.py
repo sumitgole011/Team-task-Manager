@@ -712,7 +712,7 @@ def update_task_status_form(task_id):
         if status in VALID_STATUSES:
             task.status = status
             db.session.commit()
-    return redirect(request.referrer or url_for('tasks_page'))
+    return redirect(url_for('tasks_page'))
 
 @app.cli.command('init-db')
 def init_db_command():
